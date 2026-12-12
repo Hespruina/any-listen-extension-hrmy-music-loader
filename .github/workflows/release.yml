@@ -1,0 +1,163 @@
+name: Build & Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 未配置签名密钥时不发版，避免产出装不上的包（也避免 CI 变红）
+      - name: Check signing secrets
+        id: secrets
+        env:
+          PRI_KEY: ${{ secrets.PRI_KEY }}
+          PUB_KEY: ${{ secrets.PUB_KEY }}
+        run: |
+          if [ -n "$PRI_KEY" ] && [ -n "$PUB_KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::PRI_KEY / PUB_KEY not configured (Settings → Secrets and variables → Actions); skip release build"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 把 OpenSSL 的 "DECODER routines::unsupported" 翻译成能定位问题的信息
+      - name: Validate signing keys
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          PRI_KEY: ${{ secrets.PRI_KEY }}
+          PUB_KEY: ${{ secrets.PUB_KEY }}
+        run: |
+          node -e '
+            const c = require("node:crypto");
+            const wrap = (v, tag) =>
+              v.includes("-----BEGIN") ? v : `-----BEGIN ${tag}-----\n${v}\n-----END ${tag}-----`;
+            const pri = process.env.PRI_KEY.trim();
+            const pub = process.env.PUB_KEY.trim();
+            const der = (v) => Buffer.from(v.replace(/\s+/g, ""), "base64");
+            const badChars = (v) => (v.replace(/\s+/g, "").match(/[^A-Za-z0-9+/=]/g) || []).length;
+            const priDer = der(pri);
+            const pubDer = der(pub);
+
+            console.log(
+              `PRI_KEY: ${pri.length} chars -> ${priDer.length} bytes, head=${pri.slice(0, 6)}, badChars=${badChars(pri)}`
+            );
+            console.log(
+              `PUB_KEY: ${pub.length} chars -> ${pubDer.length} bytes, head=${pub.slice(0, 6)}, badChars=${badChars(pub)}`
+            );
+
+            let failed = false;
+            if (priDer.length < 1100 || priDer.length > 1400) {
+              console.error(
+                `PRI_KEY decodes to ${priDer.length} bytes; an RSA-2048 PKCS#8 key is ~1217. ` +
+                  "Check for a copied NAME= prefix, a second line pasted together, or truncation."
+              );
+              failed = true;
+            }
+            if (pubDer.length < 250 || pubDer.length > 400) {
+              console.error(
+                `PUB_KEY decodes to ${pubDer.length} bytes; an RSA-2048 SPKI key is ~294.`
+              );
+              failed = true;
+            }
+            if (badChars(pri) || badChars(pub)) {
+              console.error("Key contains non-base64 characters (whitespace excluded); re-copy it.");
+              failed = true;
+            }
+            if (failed) process.exit(1);
+
+            let priv;
+            try {
+              priv = c.createPrivateKey(wrap(pri, "PRIVATE KEY"));
+            } catch (e) {
+              console.error("PRI_KEY is not a valid PKCS#8 private key:", e.code || e.message);
+              process.exit(1);
+            }
+            try {
+              c.createPublicKey(wrap(pub, "PUBLIC KEY"));
+            } catch (e) {
+              console.error("PUB_KEY is not a valid SPKI public key:", e.code || e.message);
+              process.exit(1);
+            }
+
+            const derived = c.createPublicKey(priv).export({ type: "spki", format: "der" });
+            if (!Buffer.from(derived).equals(pubDer)) {
+              console.error("PRI_KEY and PUB_KEY are not a matching pair.");
+              process.exit(1);
+            }
+            console.log("signing keys ok");
+          '
+
+      - name: Check publish/version.json matches package.json
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          node -e '
+            const pkg = require("./package.json");
+            const info = require("./publish/version.json");
+            if (info.version !== pkg.version) {
+              console.error(`version.json(${info.version}) != package.json(${pkg.version})`);
+              process.exit(1);
+            }
+            if (!info.download_url.includes(`v${pkg.version}/`)) {
+              console.error("download_url does not point to this version");
+              process.exit(1);
+            }
+            require("node:fs").appendFileSync(process.env.GITHUB_ENV, `PACKAGE_VERSION=${pkg.version}\n`);
+          '
+
+      # tests/ 不入库，CI 只做类型检查；本地可自行跑 npm test
+      - name: Typecheck
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm run typecheck
+
+      - name: Build extension
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          PRI_KEY: ${{ secrets.PRI_KEY }}
+          PUB_KEY: ${{ secrets.PUB_KEY }}
+        run: npm run build
+
+      # 同一版本重复触发构建时不覆盖已发布资产，避免商店记录的 sha256 失效
+      - name: Check if this version is already released
+        id: tag
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v$PACKAGE_VERSION" > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$PACKAGE_VERSION is already published, skip asset upload"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create release
+        if: steps.secrets.outputs.ok == 'true' && steps.tag.outputs.exists != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: ./publish/changeLog.md
+          prerelease: false
+          draft: false
+          tag_name: v${{ env.PACKAGE_VERSION }}
+          files: |
+            ./build/*.alix
+            ./publish/version.json

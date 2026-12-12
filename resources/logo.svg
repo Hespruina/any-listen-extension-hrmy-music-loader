@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="HRMYMusic">
+  <rect width="32" height="32" rx="7" fill="#45f3ff"/>
+  <g fill="none" stroke="#101014" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.2 21.6V10.8l8.6-1.9v10.4"/>
+    <circle cx="10.6" cy="21.8" r="2.6" fill="#101014" stroke="none"/>
+    <circle cx="19.2" cy="19.9" r="2.6" fill="#101014" stroke="none"/>
+  </g>
+</svg>

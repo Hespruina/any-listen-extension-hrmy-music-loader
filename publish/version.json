@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "download_url": "https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/releases/download/v1.0.0/hrmy-music-loader_v1.0.0.alix",
+  "log": "### Feature\n\n- 新增在线音源 HRMYMusic：搜索 / 播放 / 歌词 / 封面，唯一上游为 mymusic.zhrhello.top/openapi\n- 不做本地限流；收到 429/503 时按 Retry-After 提示并自动重试，等待上限可配置\n- 播放直链经宿主代理，规避渲染进程 CORS；可选缓存\n- 上游 id 30 分钟失效后自动按歌名+歌手回查\n- 命令：查看上游状态、探测搜索与取链",
+  "date": "2026-12-12T09:50:00.000Z"
+}

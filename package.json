@@ -1,0 +1,35 @@
+{
+  "name": "any-listen-extension-hrmy-music-loader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HRMYMusic online source for AnyListen, backed by mymusic.zhrhello.top/openapi",
+  "type": "module",
+  "homepage": "https://github.com/Hespruina/any-listen-extension-hrmy-music-loader",
+  "license": "Apache-2.0",
+  "author": "Hespruina",
+  "keywords": [
+    "any-listen",
+    "any-listen-extension",
+    "hrmymusic"
+  ],
+  "scripts": {
+    "build": "extension-kit --build",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit",
+    "test": "node --experimental-transform-types --import ./tests/register.mjs --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@any-listen/extension-kit": "^0.1.20",
+    "@types/node": "^25.9.12",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">= 22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hespruina/any-listen-extension-hrmy-music-loader.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/issues"
+  }
+}
