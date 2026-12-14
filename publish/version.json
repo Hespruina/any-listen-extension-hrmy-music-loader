@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "download_url": "https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/releases/download/v1.0.0/hrmy-music-loader_v1.0.0.alix",
-  "log": "### Feature\n\n- 新增在线音源 HRMYMusic：搜索 / 播放 / 歌词 / 封面，唯一上游为 mymusic.zhrhello.top/openapi\n- 不做本地限流；收到 429/503 时按 Retry-After 提示并自动重试，等待上限可配置\n- 播放直链经宿主代理，规避渲染进程 CORS；可选缓存\n- 上游 id 30 分钟失效后自动按歌名+歌手回查\n- 命令：查看上游状态、探测搜索与取链",
-  "date": "2026-12-12T09:50:00.000Z"
+  "version": "1.1.0",
+  "download_url": "https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/releases/download/v1.1.0/hrmy-music-loader_v1.1.0.alix",
+  "log": "### Feature\n\n- 适配上游 v1：所有请求改走 /openapi/v1/（搜索 / 换址 / 歌词 / 封面 / 身份）\n- 新增可选凭据：填写 API Key 名称与 key 后，搜索结果带酷我 id；收藏与歌单里的歌即使随机 id 过期、缓存被删，也能直接用酷我 id 取流\n- 未填凭据时保持访客行为不变；只填一半或填错会直接报 401 错误，不静默降级\n- 换址按「酷我 id → 内存新 id → 宿主 id → 回查搜索」解析，回查结果缓存在内存\n- 「用 id」被拒（403）自动降级到随机 id；随机 id 过期（404）自动回查\n- 「查看上游状态」改为调用 /me，显示身份、两项 id 权限与各接口限流额度\n- 限流重试更精确：只有 429/E_BUSY 或带 Retry-After 的 503 才重试\n- 索引外曲目（E_UNKNOWN_TRACK）与结果过期（E_NOT_FOUND）给出明确提示",
+  "date": "2026-12-14T07:07:37.000Z"
 }

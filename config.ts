@@ -43,6 +43,20 @@ const config: ExtensionConfig = {
         default: false,
       },
       {
+        field: 'apiKeyName',
+        name: '{settings.apiKeyName}',
+        description: '{settings.apiKeyNameDescription}',
+        type: 'input',
+        default: '',
+      },
+      {
+        field: 'apiKey',
+        name: '{settings.apiKey}',
+        description: '{settings.apiKeyDescription}',
+        type: 'input',
+        default: '',
+      },
+      {
         field: 'rateLimitNotice',
         name: '{settings.rateLimitNotice}',
         description: '{settings.rateLimitNoticeDescription}',

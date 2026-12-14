@@ -1,17 +1,23 @@
 /**
  * 上游 HTTP 客户端：唯一的出口。
  *
- * 事实（实测 2026-12-12）：
+ * 事实（2026-12-14 实测 v1）：
  * - 宿主 `request` 对 `content-type: application/json` 的响应会直接把 body 解析成对象；
- * - 上游限流返回 `HTTP 429` + `Retry-After: <秒>` + `{code:"E_BUSY"}`；
- * - 503 可能返回 `{code:"E_UNAVAILABLE"}`；
- * - 其余错误码形如 `E_BAD_REQUEST` / `E_NOT_FOUND`。
+ * - 限流：`HTTP 429` + `Retry-After: <秒>` + `{code:"E_BUSY"}`；503 若带 `Retry-After` 也按限流处理；
+ * - 凭据：`X-API-Key-Name` + `X-API-Key` 必须成对；只带一半或对不上 = `401 E_UNAUTHORIZED`；
+ * - 权限：用 `upstream_id_kw` 当入参而无「用 id」权限 = `403 E_FORBIDDEN`；
+ * - 索引外曲目 = `404 E_UNKNOWN_TRACK`（信息/封面），取流可能回 `503 E_UNAVAILABLE`。
  *
  * 本文件**不做任何本地限流**：不排队、不延迟、不限制调用频率。
- * 只有收到 429/503 时才按 `Retry-After` 提示并自动重试。
+ * 只有明确的限流信号（429 / E_BUSY，或带 Retry-After 的 503）才提示并自动重试。
  */
 
-import { API_BASE, USER_AGENT } from '../shared/constants'
+import {
+  API_BASE,
+  API_KEY_HEADER,
+  API_KEY_NAME_HEADER,
+  USER_AGENT,
+} from '../shared/constants'
 import { decideRetry, parseRetryAfterMs } from '../shared/retry'
 import type { ApiEnvelope, HostResponse } from '../shared/types'
 import { log, request, t } from './host'
@@ -31,7 +37,7 @@ export class UpstreamError extends Error {
   }
 }
 
-/** 429 / 503：可自动重试 */
+/** 明确的限流：可自动重试 */
 export class RateLimitError extends UpstreamError {
   readonly retryAfterMs: number | null
 
@@ -42,7 +48,13 @@ export class RateLimitError extends UpstreamError {
   }
 }
 
-const RATE_LIMIT_CODES = new Set(['E_BUSY', 'E_UNAVAILABLE', 'E_RATE_LIMITED'])
+/** 本地配置问题（名称/key 只填了一半），请求不会发出 */
+export class ConfigError extends UpstreamError {
+  constructor(message: string) {
+    super(message, 'E_CONFIG', 0)
+    this.name = 'ConfigError'
+  }
+}
 
 const pickHeader = (
   headers: Record<string, string | string[] | undefined> | undefined,
@@ -96,6 +108,19 @@ const extractEnvelope = (body: unknown): ApiEnvelope | null => {
 
 const describeStatus = (status: number): string => (status ? `HTTP ${status}` : 'no status')
 
+/** 发出的请求头：访客不带凭据；配置残缺由调用前拦掉，绝不静默降级 */
+const buildHeaders = (settings: RuntimeSettings): Record<string, string> => {
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    'user-agent': USER_AGENT,
+  }
+  if (settings.credentialsPresent) {
+    headers[API_KEY_NAME_HEADER] = settings.apiKeyName
+    headers[API_KEY_HEADER] = settings.apiKey
+  }
+  return headers
+}
+
 /**
  * 单次请求：网络错误、非 2xx、业务错误码都在这里归一化成异常。
  * 注意：不做重试，重试由 `apiGet` 统一处理。
@@ -105,16 +130,21 @@ const requestOnce = async (
   params: Record<string, string | number | undefined>,
   settings: RuntimeSettings
 ): Promise<ApiEnvelope> => {
+  if (settings.credentialError) {
+    throw new ConfigError(
+      t('error.credentialIncomplete', {
+        missing: settings.credentialError === 'name' ? t('credential.name') : t('credential.key'),
+      })
+    )
+  }
+
   const url = buildUrl(path, params)
 
   let response: HostResponse
   try {
     response = (await request(url, {
       method: 'GET',
-      headers: {
-        accept: 'application/json',
-        'user-agent': USER_AGENT,
-      },
+      headers: buildHeaders(settings),
       timeout: settings.requestTimeoutMs,
     })) as HostResponse
   } catch (error) {
@@ -126,15 +156,53 @@ const requestOnce = async (
   const envelope = extractEnvelope(response.body)
   const bodyCode = envelope ? String(envelope.code) : ''
   const bodyMessage = envelope?.msg ? String(envelope.msg) : ''
+  const retryAfterMs = parseRetryAfterMs(pickHeader(response.headers, 'retry-after'))
 
-  const isRateLimited = status === 429 || status === 503 || RATE_LIMIT_CODES.has(bodyCode)
-  if (isRateLimited) {
-    const retryAfterMs = parseRetryAfterMs(pickHeader(response.headers, 'retry-after'))
+  // 限流：429 / E_BUSY 一定算；503 / E_UNAVAILABLE 只有带 Retry-After 才算
+  // （不带头的 503 是「资源取不到」，重试只会白等）
+  const isBusy = status === 429 || bodyCode === 'E_BUSY'
+  const isUnavailable = status === 503 || bodyCode === 'E_UNAVAILABLE'
+  if (isBusy || (isUnavailable && retryAfterMs != null)) {
     throw new RateLimitError(
       bodyMessage || describeStatus(status),
       bodyCode || `E_HTTP_${status}`,
       status,
       retryAfterMs
+    )
+  }
+
+  if (status === 401 || bodyCode === 'E_UNAUTHORIZED') {
+    throw new UpstreamError(
+      t('error.unauthorized', {
+        name: settings.apiKeyName || '-',
+        message: bodyMessage || describeStatus(status),
+      }),
+      'E_UNAUTHORIZED',
+      status
+    )
+  }
+
+  if (status === 403 || bodyCode === 'E_FORBIDDEN') {
+    throw new UpstreamError(
+      t('error.forbidden', { message: bodyMessage || describeStatus(status) }),
+      'E_FORBIDDEN',
+      status
+    )
+  }
+
+  if (bodyCode === 'E_UNKNOWN_TRACK') {
+    throw new UpstreamError(t('error.unknownTrack'), bodyCode, status)
+  }
+
+  if (bodyCode === 'E_NOT_FOUND') {
+    throw new UpstreamError(t('error.notFound'), bodyCode, status)
+  }
+
+  if (isUnavailable) {
+    throw new UpstreamError(
+      bodyMessage || t('error.unavailable'),
+      bodyCode || 'E_UNAVAILABLE',
+      status
     )
   }
 
@@ -179,7 +247,7 @@ export interface ApiResult<T> {
 /**
  * 带「限流自动重试」的 GET。
  *
- * - 只有 429/503 会重试；业务错误（404/400 等）立即抛出，交给调用方处理；
+ * - 只对明确限流重试；401/403/404 与业务错误立即抛出，交给调用方处理；
  * - 每次重试前按 `Retry-After` 等待，无该头时按 1s/2s/4s 退避；
  * - 等待超过设置上限时直接失败并说明原因（避免搜索挂住一两分钟）。
  */
@@ -253,6 +321,19 @@ export const apiGet = async <T>(
   }
 }
 
-/** 判断某个错误是否是「条目 id 失效」——上游 id 只在 30 分钟内有效 */
-export const isNotFound = (error: unknown): boolean =>
-  error instanceof UpstreamError && (error.status === 404 || error.code === 'E_NOT_FOUND')
+/** 随机 id 失效 / 酷我 id 未被索引：换下一条通道或回查 */
+export const isStaleId = (error: unknown): boolean =>
+  error instanceof UpstreamError &&
+  (error.status === 404 || error.code === 'E_NOT_FOUND' || error.code === 'E_UNKNOWN_TRACK')
+
+/** 凭据没有该权限（例如无「用 id」却传了 upstream_id_kw） */
+export const isForbidden = (error: unknown): boolean =>
+  error instanceof UpstreamError && (error.status === 403 || error.code === 'E_FORBIDDEN')
+
+/** 凭据本身无效：必须直接暴露，绝不能静默降级为访客 */
+export const isUnauthorized = (error: unknown): boolean =>
+  error instanceof UpstreamError && (error.status === 401 || error.code === 'E_UNAUTHORIZED')
+
+/** 503 资源不可用（非限流） */
+export const isUnavailable = (error: unknown): boolean =>
+  error instanceof UpstreamError && (error.status === 503 || error.code === 'E_UNAVAILABLE')
