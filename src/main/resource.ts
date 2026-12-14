@@ -4,7 +4,6 @@ import { DEFAULT_SEARCH_LIMIT, SOURCE_ID } from '../shared/constants'
 import { buildQuery } from '../shared/query'
 import { getLyric, getPlayUrl, searchSongs } from './api'
 import { log, musicUtils, registerResourceAction, t } from './host'
-import { canUseUpstreamId, ensureIdentity } from './identity'
 import {
   estimateTotal,
   getPicUrl,
@@ -37,9 +36,6 @@ const musicSearch = async (params: MusicSearchParams) => {
   if (!query) return { list: [], total: 0, page, limit }
 
   const settings = await readSettings()
-  // 有「用 id」权限时，封面直接用酷我 id 构造，收藏超过 30 分钟也不会变成裂图
-  if (settings.credentialsPresent) await ensureIdentity(settings).catch(() => {})
-  const preferRidArt = canUseUpstreamId()
 
   const startedAt = Date.now()
   const result = await searchSongs(query, page, { settings, label: LABEL.search() })
@@ -56,7 +52,7 @@ const musicSearch = async (params: MusicSearchParams) => {
 
   const now = Date.now()
   return {
-    list: list.map((song) => toMusicInfo(song, now, preferRidArt)),
+    list: list.map((song) => toMusicInfo(song, now)),
     total: estimateTotal(page, list.length, hasMore),
     page,
     limit,
@@ -114,8 +110,7 @@ const musicLyric = async (params: MusicCommonParams) => {
   }
 }
 
-const musicPic = async (params: MusicPicParams): Promise<string> =>
-  getPicUrl(params.musicInfo, canUseUpstreamId())
+const musicPic = async (params: MusicPicParams): Promise<string> => getPicUrl(params.musicInfo)
 
 export const initResource = (): void => {
   registerResourceAction({

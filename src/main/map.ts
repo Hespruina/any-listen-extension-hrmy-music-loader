@@ -46,17 +46,14 @@ export const artUrl = (query: { id?: string; upstreamIdKw?: string }): string =>
  * - `meta.searchedAt` 记录随机 id 的获取时间，播放时据此跳过必然过期的 id；
  * - `meta.source` 必须是本扩展的资源 id，否则宿主播放时找不到本扩展；
  * - `meta.qualitys` 必须非空，否则宿主校验会丢弃整条结果（MusicFree Source Loader 实测）；
- * - 有「用 id」权限时封面直接用酷我 id 构造，收藏超过 30 分钟后封面也不会失效。
+ * - 封面固定用搜索结果里的随机 id 地址：按酷我 id 取封面需要请求头凭据，
+ *   而宿主渲染进程加载图片时不会带 key（实测访客 403），不能写进 meta。
  */
-export const toMusicInfo = (
-  song: Song,
-  now: number = Date.now(),
-  preferRidArt = false
-): MusicInfoOnline => {
+export const toMusicInfo = (song: Song, now: number = Date.now()): MusicInfoOnline => {
   const musicId = String(song.id)
   const upstreamIdKw = str(song.upstream_id_kw)
   const cover = str(song.cover)
-  const picUrl = preferRidArt && upstreamIdKw ? artUrl({ upstreamIdKw }) : cover || artUrl({ id: musicId })
+  const picUrl = cover || artUrl({ id: musicId })
 
   return {
     id: `hr_${musicId}`,
@@ -102,15 +99,13 @@ export const getSearchedAt = (musicInfo: MusicInfoOnline): number | null => {
 }
 
 /**
- * 封面地址：优先用已写入的 picUrl；缺失时按「酷我 id → 随机 id」回落到上游封面端点。
- * 传入 allowRid 表示当前凭据有「用 id」权限。
+ * 封面地址：优先用已写入的 picUrl；缺失时按随机 id 回落到上游封面端点。
+ * 不用酷我 id 通道——那需要请求头凭据，渲染进程加载图片时无法携带。
  */
-export const getPicUrl = (musicInfo: MusicInfoOnline, allowRid = false): string => {
+export const getPicUrl = (musicInfo: MusicInfoOnline): string => {
   const meta = musicInfo.meta as Record<string, unknown>
   const pic = str(meta.picUrl)
   if (pic) return pic
-  const upstreamIdKw = allowRid ? getUpstreamIdKw(musicInfo) : ''
-  if (upstreamIdKw) return artUrl({ upstreamIdKw })
   return artUrl({ id: getMusicId(musicInfo) })
 }
 

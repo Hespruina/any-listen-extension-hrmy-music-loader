@@ -71,8 +71,8 @@ Add extension: HRMYMusic Loader
 | --- | --- |
 | 1. 仓库公开 | `Hespruina/any-listen-extension-hrmy-music-loader` 需为 public，否则商店取不到 `version.json` |
 | 2. 配置 Secrets | 仓库 Settings → Secrets and variables → Actions 添加 `PRI_KEY` / `PUB_KEY`（与本地 `.env` 同值）。**首次发版后不可换钥**：商店用首次记录的公钥验签后续版本 |
-| 3. 打 tag 发版 | 推送 `main` 触发 `release.yml`，产出 `hrmy-music-loader_v1.1.0.alix` + `version.json` |
-| 4. 验证 version.json | `curl -L https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/releases/latest/download/version.json` 应返回 1.1.0 与 `.alix` 下载地址 |
+| 3. 打 tag 发版 | 推送 `main` 触发 `release.yml`，产出 `hrmy-music-loader_v1.1.1.alix` + `version.json` |
+| 4. 验证 version.json | `curl -L https://github.com/Hespruina/any-listen-extension-hrmy-music-loader/releases/latest/download/version.json` 应返回 1.1.1 与 `.alix` 下载地址 |
 | 5. Fork 商店仓库 | 在 `extensions/hrmy-music-loader/` 放入本目录的 `meta.json` 与 `icon.png` |
 | 6. 提交 PR | 标题与描述用上文内容，等待 `Verify Extensions Data` 通过 |
 
