@@ -56,7 +56,7 @@ Add extension: HRMYMusic Loader
 
 ### 已做的校验
 
-- `npm run typecheck` 通过；本地 `npm test` 24/24（Retry-After 解析、退避与重试决策边界、id 候选链、
+- `npm run typecheck` 通过；本地 `npm test` 23/23（Retry-After 解析、退避与重试决策边界、id 候选链、
   Song 映射、设置解析；测试目录不入库，仅为开发期自检）；
 - 上游 v1 端点（`/me` / 搜索 / 曲目信息 / 批量信息 / 换址 / 取流 / 歌词 / 封面）均已用真实请求验证，
   覆盖访客与带密钥两种身份、`upstream_id_kw` 取流/取词、403 无权限、404 `E_UNKNOWN_TRACK`，
